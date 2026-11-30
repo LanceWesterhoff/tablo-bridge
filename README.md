@@ -275,9 +275,6 @@ The recording, discovery and logo tests use fake data and never contact or delet
   abandoned. Quickly flipping through 4+ channels can briefly use up all the tuners.
 - **Legacy API only.** Tablo 4th-gen devices use a different, cloud-authenticated API and are not supported.
 - **Recordings already on the Tablo aren't copied.** Only ones that finish after the first run are.
-- **Recording deletes have not been tried on a real Tablo.** They use the documented
-  `DELETE /recordings/.../<id>` call and are covered by tests against a fake Tablo. Watch the log the first
-  time you delete something.
 - **Logos are network-level for most channels.** The collection only has station logos for some stations.
   Its only CBS logo is white, which shows on Plex's default dark theme but not on a light one. Use
   `LOGOS_FILE` to replace any you don't like.
