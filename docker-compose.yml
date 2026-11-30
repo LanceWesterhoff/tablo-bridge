@@ -1,0 +1,26 @@
+services:
+  tablo-bridge:
+    build: .
+    image: tablo-bridge
+    container_name: tablo-bridge
+    restart: unless-stopped
+    init: true            # reaps the ffmpeg processes started for each stream
+    network_mode: host    # bridge's auto-detected IP is then the server's LAN IP
+    # The container must be able to write to the recordings folder. On Synology the simplest
+    # is to run it as root; otherwise use your NAS user's UID:GID (from `id` over SSH).
+    user: "0:0"
+    environment:
+      TABLO_HOST: [TABLO IP ADDRESS].    # the IP address of your Tablo
+      TZ: America/New_York               # used for date-based episode names
+      RECORDINGS_DIR: /recordings        # remove or comment out this line to turn recording sync off
+      # RECORDINGS_DELETE_SYNC: "false"  # copy only, never sync deletes
+      # RECORDINGS_MAX_DELETES: 5
+      # RECORDINGS_INTERVAL_MINUTES: 5
+      # BRIDGE_PORT: 5004
+      # BRIDGE_ADVERTISE_HOST: [tablo-bridge IP ADDRESS]   # needed only without host networking
+      # GUIDE_REFRESH_HOURS: 6
+      # LOGOS_FILE: /recordings/.tablo-sync/logos.json  # per-channel logo overrides
+    volumes:
+      - /volume1/video/DVR:/recordings  # create this folder first, then create "TV Shows" and "Movies" inside it
+      - ./tablo_bridge:/app/tablo_bridge:ro  # run this folder's code; update = copy files, then stop + start
+      
