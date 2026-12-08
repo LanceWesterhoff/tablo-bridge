@@ -299,11 +299,19 @@ class Handler(BaseHTTPRequestHandler):
 
         cmd = [b.ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
                "-i", session.playlist_url, "-map", "0", "-c", "copy", "-f", "mpegts", "pipe:1"]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
-        with b._lock:
-            b.active_streams += 1
+        proc = None
+        counted = False
         sent = 0
         try:
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
+            except OSError as e:
+                log.warning("Could not start ffmpeg for %s: %s", number, e)
+                self._send(502, {"error": "could not start ffmpeg"})
+                return
+            with b._lock:
+                b.active_streams += 1
+                counted = True
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")
             self.send_header("Connection", "close")
@@ -320,15 +328,27 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             log.info("Client closed stream %s", number)
         finally:
-            proc.terminate()
             try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-            with b._lock:
-                b.active_streams -= 1
-            session.__exit__(None, None, None)
-            log.info("Stream %s stopped after %.1f MB", number, sent / 1e6)
+                if proc is not None:
+                    try:
+                        if proc.poll() is None:
+                            proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                    finally:
+                        proc.stdout.close()
+            finally:
+                try:
+                    # Always release the specific session, even on ffmpeg failure.
+                    session.__exit__(None, None, None)
+                finally:
+                    if counted:
+                        with b._lock:
+                            b.active_streams -= 1
+                    log.info("Stream %s stopped after %.1f MB", number, sent / 1e6)
 
 
 def serve(bridge: Bridge, bind="0.0.0.0", port=5004, discover=True):
