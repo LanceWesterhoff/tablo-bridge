@@ -38,6 +38,9 @@ class Tablo:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read()
+                if method == "DELETE" and path.startswith("/player/sessions/"):
+                    log.info("Tablo session DELETE %s -> HTTP %s (%d response bytes)",
+                             path, resp.status, len(raw))
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:500]
             raise TabloError(f"{method} {path} -> HTTP {e.code}: {detail}") from e
@@ -123,13 +126,21 @@ class WatchSession:
     def __init__(self, tablo, path):
         self.tablo, self.path = tablo, path
         self._stop = threading.Event()
+        self._keepalive_thread = None
 
     def __enter__(self):
         s = self.tablo.watch(self.path)
         self.token = s["token"]
-        self.playlist_url = s["playlist_url"]
-        interval = max(10, int(s.get("keepalive") or 120) // 3)
-        threading.Thread(target=self._keepalive, args=(interval,), daemon=True).start()
+        try:
+            self.playlist_url = s["playlist_url"]
+            interval = max(10, int(s.get("keepalive") or 120) // 3)
+            thread = threading.Thread(target=self._keepalive, args=(interval,), daemon=True)
+            thread.start()
+            self._keepalive_thread = thread
+        except Exception:
+            # The watch request already allocated a session.
+            self.__exit__(None, None, None)
+            raise
         return self
 
     def _keepalive(self, interval):
@@ -141,8 +152,14 @@ class WatchSession:
 
     def __exit__(self, *exc):
         self._stop.set()
+        # Do not DELETE while a keepalive request is still in flight.
+        if self._keepalive_thread is not None:
+            self._keepalive_thread.join()
+        log.info("Ending Tablo session %s", self.token)
         try:
             self.tablo.end_session(self.token)
-        except TabloError as e:
+        except (TabloError, ValueError) as e:
             log.warning("Could not end session %s: %s", self.token, e)
+        else:
+            log.info("Tablo accepted session end for %s", self.token)
         return False
